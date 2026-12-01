@@ -140,3 +140,27 @@ class TestNativeJobHealth(DistrictCase):
         self.assertIn("## Host findings", output)
         self.assertNotIn("## host:ultron", output)
         self.assertIn("factory-orphan", output)
+
+    def test_native_exit_keeps_journal_error_before_missing_completion(self):
+        self.systemd([], latest=1)
+        record = {"MESSAGE": ERROR, "_SYSTEMD_USER_UNIT": "factory-widgets.service",
+                  "__REALTIME_TIMESTAMP": str(int(datetime.now(timezone.utc).timestamp() * 1e6))}
+        self.stub("journalctl", ("*", json.dumps(record)))
+        _, entry = self.entry()
+        rate = next(a for a in entry["failure_streaks"] if a["rule"] == "failure_rate")
+        self.assertEqual(rate["first_error"], ERROR)
+
+    def test_old_undated_launchd_history_does_not_claim_recent_failure_rate(self):
+        self.launchd([1, 1, 1], dated=False, age=7)
+        _, entry = self.entry()
+        self.assertEqual([a["rule"] for a in entry["failure_streaks"]], ["failure_streak", "stalled"])
+
+    def test_launchd_disabled_and_running_jobs_are_not_stalled(self):
+        for state, disabled in (("running", False), ("exited", True)):
+            with self.subTest(state=state, disabled=disabled):
+                self.launchd([0], age=3)
+                label = "com.mikeroysoft.factory-widgets"
+                self.stub("launchctl", ("print-disabled *", f'"{label}" => {str(disabled).lower()}'),
+                          (f"print */{label}", f"state = {state}\nruns = 1\nlast exit code = 0\n"))
+                _, entry = self.entry()
+                self.assertEqual(entry["failure_streaks"], [])
