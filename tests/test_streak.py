@@ -294,7 +294,7 @@ class TestErrorHeuristic(unittest.TestCase):
              "RESULT": "exit-code", "MESSAGE": "Failed"},
         ]
         text = "\n".join(map(json.dumps, records))
-        passes = streak.journal_passes(text, "factory-widgets.service")
+        passes, _ = streak.journal_passes(text, "factory-widgets.service")
         self.assertEqual(passes[0].error, "AttributeError: dispatch crashed")
 
     def test_launchd_stderr_ranks_error_over_benign_summary(self):
@@ -318,7 +318,8 @@ def journal_pass(lines, *, boundary="factory-widgets.service: Main process exite
     records.append({"__REALTIME_TIMESTAMP": "1793620800000000", "USER_UNIT": "factory-widgets.service",
                     "MESSAGE_ID": streak.UNIT_FAILED, "ExecMainStatus": "1", "RESULT": "exit-code",
                     "MESSAGE": "factory-widgets.service: Failed with result 'exit-code'."})
-    return streak.journal_passes("\n".join(map(json.dumps, records)), "factory-widgets.service")[0].error
+    passes, _ = streak.journal_passes("\n".join(map(json.dumps, records)), "factory-widgets.service")
+    return passes[0].error
 
 
 def launchd_pass(lines):

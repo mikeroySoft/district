@@ -492,7 +492,7 @@ def check() -> list[dict[str, str]]:
     rows += policy_rows(data)
     rows += unit_rows(backend)
     alerts, gaps = streak.collect(data)
-    rows += [row("FAIL", f"failure streak {alert['host']} {alert['label']}", streak.describe(alert))
+    rows += [row("FAIL", f"{alert['rule'].replace('_', ' ')} {alert['host']} {alert['label']}", streak.describe(alert))
              for alert in alerts]
     rows += [row("WARN", f"{gap['code']} {gap['host']} {gap['label'] or ''}", gap["error"]) for gap in gaps]
     return rows

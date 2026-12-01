@@ -677,8 +677,10 @@ def add_job_health(data: dict, entries: dict[str, dict], timeout: float) -> None
     for alert in alerts:
         for slug in destinations(alert):
             entries[slug]["failure_streaks"].append(alert)
-            finding(slug, "runtime.dispatcher_failed", alert, streak.describe(alert),
-                    "Recorded factory job runs failed.")
+            stalled = alert["rule"] == "stalled"
+            finding(slug, "scheduling.unexpected_stop" if stalled else "runtime.dispatcher_failed",
+                    alert, streak.describe(alert),
+                    "Enabled factory job has not run in two hours." if stalled else "Recorded factory job runs failed.")
     for gap in gaps:
         for slug in destinations(gap):
             item = entries[slug]

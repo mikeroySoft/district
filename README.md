@@ -84,8 +84,8 @@ apply.
 
 This is a read-only alert, separate from `max_failed_passes` and apply's timer
 failure cap. One success among the last N passes clears the streak; fewer than N
-completions does not alert. Nonzero service/dispatch exits count as failures even
-when triage or watch succeeded. A manager's latest exit is never expanded into
+completions does not trigger the streak rule. Nonzero service/dispatch exits count
+as failures even when triage or watch succeeded. A manager's latest exit is never expanded into
 multiple runs, and repeated status polls never create history.
 
 Every configured `[hosts.NAME]` entry is inspected, including hosts without
@@ -103,21 +103,26 @@ macOS needs no journalctl. A dashboard or history read that cannot launch
 journalctl produces `journalctl_unavailable` rather than a traceback escaping
 District.
 
-Pass logs need `=== end rc=CODE` markers and an ISO-8601 timestamp with timezone
-on the pass's opening marker or end line. Streaks are computed only from UTC
-evidence: journal `__REALTIME_TIMESTAMP` and ISO-8601 pass-log stamps. Native
-pass-history parsing from human-zoned launchd/`systemctl show` timestamps
-(local-timezone abbreviations, plain `date` output, timer activation) and the
-failure-rate and stall checks built on it are **not supported here**; they are
-tracked in [district#204](https://github.com/mikeroySoft/district/issues/204)
-and rebuilt on UTC-only inputs. Until then, launchd runs District can observe
-only through such local-zone stamps surface as a `launchd_history_unsupported`
-gap, never a streak and never healthy evidence. Reads are bounded to the latest
-10,000 journal records or 4 MiB per log; rotated-away history is not evidence.
+Linux also reads `systemctl show`'s `ExecMainStatus` and `Result`; timestamps are
+requested in Unix format, independent of the host's timezone. macOS reads
+`launchctl print`'s last exit code and run count alongside the job log.
+The run count is never expanded into invented exit history.
+
+Alerts also fire when more than half of recorded runs in the last **6 hours**
+failed, or an enabled, non-running job has not run in **2 hours**. A job that has
+never run uses the timer activation or plist modification time as its baseline.
+Pass logs use `=== end rc=CODE` markers. ISO-8601 timestamps, numeric offsets and
+plain `date` markers with PST/PDT or UTC/GMT are understood; other timezone names
+remain undated rather than being guessed. Undated completions still count toward
+streaks and conservatively toward the failure rate, with `undated_history` and an
+explicit uncertain-window note. Log modification time bounds the latest undated
+launchd run where available. Reads retain at most 10,000 journal records or 4 MiB
+per log; rotated-away history is not evidence.
 
 `status --json` includes the per-repo `failure_streaks` list. Each alert
 includes `host`, `repo` (null for an unregistered job), `label`, `rule`
-(`failure_streak`), `count`, `first_failed_at`, `last_failed_at`, and nullable
+(`failure_streak`, `failure_rate`, or `stalled`), `count`, `total`, `window_hours`,
+`last_run_at`, `first_failed_at`, `last_failed_at`, and nullable
 `first_error`/`last_error`. The table names the host, label, failure count, and
 first real error line; benign `0 failed`/`triage OK` summaries never displace an
 actual error. Each pass's error is its last exception (a `CalledProcessError` also

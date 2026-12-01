@@ -117,15 +117,10 @@ class TestJobHealth(DistrictCase):
         _, entry = self.entry()
         self.assertIn("journalctl_unavailable", str(entry["findings"]))
 
-    def test_launchd_native_history_reports_not_yet_supported(self):
-        # Native launchd run timestamps (the shell's local-zone `date` format) are out of scope and
-        # tracked in district#204. They must surface as an explicit gap, never a streak, and the repo
-        # must not be reported healthy on the strength of that absent, unresolvable evidence.
+    def test_launchd_plain_date_failures_are_not_suppressed(self):
         self.launchd([1, 1, 1])
         code, entry = self.entry()
-        self.assertEqual(entry["failure_streaks"], [], entry)
-        self.assertNotEqual(entry["assessment"], "normal", entry)
-        self.assertTrue(any(gap["code"] == "launchd_history_unsupported"
-                            for gap in entry["pass_history_errors"]), entry)
-        _, out = self.district("status")
-        self.assertIn("not yet supported for launchd hosts (see district#204)", out)
+        self.assertEqual(code, 1, entry)
+        self.assertEqual(entry["failure_streaks"][0]["count"], 3)
+        self.assertEqual(entry["assessment"], "attention", entry)
+        self.assertNotIn("launchd_history_unsupported", str(entry["pass_history_errors"]))
