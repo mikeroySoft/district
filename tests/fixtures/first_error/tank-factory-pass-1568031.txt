@@ -1,0 +1,67 @@
+Starting factory triage + dispatcher for mikeroySoft/factory (one pass)...
+[dispatch] #801 command failed (exit 1); stderr tail:
+no pull requests found for branch "agent/801"
+GraphQL: API rate limit already exceeded for user ID 1234567.
+[dispatch] #976: escalating to human (dispatcher_error: dispatcher error: CalledProcessError(1, ['gh', 'issue', 'view', '976', '--repo', 'mikeroySoft/factory', '--json', 'title,body,comments'], '', 'GraphQL: API rate limit already exceeded for user ID 1234567.\n'); worktree kept at /home/factory/.local/share/district/roots/factory/.factory/wt-976)
+[dispatch] #1002: escalating to human (budget: wall-clock budget (210 min) exceeded before bounce 2)
+[dispatch] #976: pipeline raised CalledProcessError(1, ['gh', 'issue', 'view', '976', '--repo', 'mikeroySoft/factory', '--json', 'labels,assignees'], '', 'GraphQL: API rate limit already exceeded for user ID 1234567.\n')
+Traceback (most recent call last):
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 5803, in process_ticket
+    verdict, findings, pr_failed = pr_gate_and_review(wt, n, report, gate_head, pr_runs)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 3394, in pr_gate_and_review
+    primary, primary_findings = review(wt, n, report, head)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 3071, in review
+    issue = accepted["issue"] if accepted is not None else gh_json(
+                                                           ^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 294, in gh_json
+    out = run(["gh", *args], env=env).stdout
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 236, in run
+    return _run(cmd, cwd, check, stdout, stderr, env, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 289, in _run
+    result.check_returncode()
+  File "/home/factory/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 502, in check_returncode
+    raise CalledProcessError(self.returncode, self.args, self.stdout,
+subprocess.CalledProcessError: Command '['gh', 'issue', 'view', '976', '--repo', 'mikeroySoft/factory', '--json', 'title,body,comments']' returned non-zero exit status 1.
+During handling of the above exception, another exception occurred:
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/__main__.py", line 3, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/cli.py", line 57, in main
+    return import_module(f"factory.{module}").__dict__[func](argv[1:])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 6242, in main
+    ticket_pass(args.budget_min, args.dry_run)
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 6088, in ticket_pass
+    raise failed[0][1]
+  File "/home/factory/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 6033, in work
+    return process_ticket(issue, budget_min, dry_run)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 5966, in process_ticket
+    escalate(n, f"dispatcher error: {exc!r}; worktree kept at {wt}", None, code="dispatcher_error")
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 2551, in escalate
+    unclaim(n, "--remove-label", LABEL_AGENT, "--add-label", LABEL_HUMAN)
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 853, in unclaim
+    fresh = gh_json(["issue", "view", str(n), "--repo", REPO, "--json", "labels,assignees"])
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 294, in gh_json
+    out = run(["gh", *args], env=env).stdout
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 236, in run
+    return _run(cmd, cwd, check, stdout, stderr, env, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 289, in _run
+    result.check_returncode()
+  File "/home/factory/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 502, in check_returncode
+    raise CalledProcessError(self.returncode, self.args, self.stdout,
+subprocess.CalledProcessError: Command '['gh', 'issue', 'view', '976', '--repo', 'mikeroySoft/factory', '--json', 'labels,assignees']' returned non-zero exit status 1.
+factory-factory.service: Main process exited, code=exited, status=1/FAILURE

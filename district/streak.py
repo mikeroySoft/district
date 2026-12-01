@@ -19,8 +19,20 @@ STAMP = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d
 END = re.compile(r"===\s*end\s+rc=(-?\d+)\b")
 
 # A real error worth surfacing over benign "0 failed"/"triage OK" pass summaries.
-HARD_ERROR = re.compile(r"\w*(?:error|exception)\b|traceback|\bfatal\b|\bpanic\b", re.I)
+HARD_ERROR = re.compile(
+    r"\w*(?:error|exception)\b|traceback|\bfatal\b|\bpanic\b|\bfailed:|\bdenied\b|\brefused\b", re.I)
 BENIGN = re.compile(r"\b(?:0|no)\s+(?:failed|failures?|errors?)\b|\btriage ok\b", re.I)
+# Factory logs `command failed (exit N); stderr tail:` and puts the stderr on the NEXT line. When that
+# line says a branch has no pull request, it is a standing lookup, not a failure (recurs on rc=0 passes).
+COMMAND_FAILED = re.compile(r"\bcommand failed \(exit \d+\); stderr tail:?\s*$", re.IGNORECASE)
+NO_PULL_REQUEST = re.compile(r"no pull requests found for branch", re.IGNORECASE)
+# Lines that end a pass or wrap it (systemd, launchd shim); never the cause.
+PASS_BOUNDARY = re.compile(
+    r"Main process exited|Failed with result|Failed to start|\bConsumed\b.*\bCPU time|^pass-rc=", re.IGNORECASE)
+# A Python exception summary: unindented `[pkg.]SomeError: ...` or `SomeError(...)`.
+EXCEPTION_LINE = re.compile(r"[A-Za-z_][\w.]*(?:Error|Exception)\b[:(]")
+# `CalledProcessError(1, [argv], '', 'stderr text')` as printed by the dispatcher for a failed command.
+STDERR_REPR = re.compile(r"CalledProcessError\(.*, '((?:[^'\\]|\\.)+)'\)\s*$")
 
 # Read paths on the owning host, never on the controller. This collector trusts only UTC evidence:
 # the systemd user journal (`__REALTIME_TIMESTAMP`) and launchd pass logs whose markers carry an
@@ -108,19 +120,60 @@ def _stamp(line: str) -> str | None:
     return None
 
 
-def _rank(line: str | None) -> int:
-    if not line:
-        return -1
-    if HARD_ERROR.search(line):
-        return 2
-    if BENIGN.search(line):
-        return -1
-    return 1
+def _stderr_detail(rows: list[str], index: int) -> str | None:
+    """The inner stderr of the command that failed, if the pass printed it before row `index`."""
+    for at in range(index - 1, -1, -1):
+        row = rows[at].strip()
+        if match := STDERR_REPR.search(row):
+            return match[1].replace("\\n", " ").strip()
+        if at and COMMAND_FAILED.search(rows[at - 1].strip()) and not NO_PULL_REQUEST.search(row):
+            return row
+    return None
+
+
+def first_error(lines: list[str]) -> str | None:
+    """Pick the line that explains a failed pass (district#200).
+
+    1. A `command failed ... stderr tail:` whose next line says there is no pull request for the branch is
+       a standing lookup and is skipped, as are benign summaries and systemd/launchd boundary lines.
+    2. Prefer the last exception in the pass. A CalledProcessError also carries the inner stderr (for
+       example GraphQL `already exceeded`) printed just before its traceback.
+    3. Otherwise use the last error-looking line, then the last neutral line, before the pass ended.
+    """
+    rows = [line.rstrip() for line in lines if line.strip()]
+    skip = set()
+    for index, row in enumerate(rows):
+        text = row.strip()
+        if COMMAND_FAILED.search(text) and index + 1 < len(rows) and NO_PULL_REQUEST.search(rows[index + 1]):
+            skip.update((index, index + 1))
+        elif NO_PULL_REQUEST.search(text) or BENIGN.search(text) or PASS_BOUNDARY.search(text):
+            skip.add(index)
+    best, best_rank = None, -1
+    for index, row in enumerate(rows):
+        if index in skip or row[0].isspace():  # indented rows are traceback frames
+            continue
+        text = row.strip()
+        if EXCEPTION_LINE.match(text):
+            rank = 3
+            start = next((i for i in range(index, -1, -1) if rows[i].startswith("Traceback")), index)
+            detail = _stderr_detail(rows, start) if "CalledProcessError" in text else None
+            text = f"{text} (stderr: {detail})" if detail else text
+        elif COMMAND_FAILED.search(text):
+            rank = 2
+            following = rows[index + 1].strip() if index + 1 < len(rows) and index + 1 not in skip else ""
+            text = f"{text} {following}".strip()
+        elif HARD_ERROR.search(text) and not text.startswith("Traceback"):
+            rank = 2
+        else:
+            rank = 1
+        if rank >= best_rank:
+            best, best_rank = text, rank
+    return best
 
 
 def journal_passes(text: str, unit: str) -> list[PassResult]:
     passes = []
-    error = None
+    lines: list[str] = []
     for line in text.splitlines():
         item = json.loads(line)
         if not isinstance(item, dict):
@@ -130,28 +183,26 @@ def journal_passes(text: str, unit: str) -> list[PassResult]:
             timestamp = datetime.fromtimestamp(int(item["__REALTIME_TIMESTAMP"]) / 1_000_000, timezone.utc).isoformat()
             failed = (item["MESSAGE_ID"] == UNIT_FAILED or item.get("RESULT", "success") != "success"
                       or str(item.get("ExecMainStatus", item.get("EXIT_STATUS", "0"))) != "0")
-            passes.append(PassResult(failed, timestamp, error))
-            error = None
+            passes.append(PassResult(failed, timestamp, first_error(lines)))
+            lines = []
         elif isinstance(message, str) and message.strip() and item.get("MESSAGE_ID") is None:
-            for detail in message.strip().splitlines():
-                if detail.strip() and _rank(detail.strip()) > _rank(error):
-                    error = detail.strip()
+            lines.extend(message.rstrip().splitlines())  # keep indentation: it marks traceback frames
     return passes
 
 
 def launchd_passes(text: str) -> list[PassResult]:
     passes = []
     started = None
-    error = None
+    lines: list[str] = []
     for line in text.splitlines():
         match = END.search(line)
         if match:
-            passes.append(PassResult(int(match[1]) != 0, started or _stamp(line), error))
-            started, error = None, None
+            passes.append(PassResult(int(match[1]) != 0, started or _stamp(line), first_error(lines)))
+            started, lines = None, []
         elif "===" in line:
-            started, error = _stamp(line), None
-        elif line.strip() and _rank(line.strip()) > _rank(error):
-            error = line.strip()
+            started, lines = _stamp(line), []
+        elif line.strip():
+            lines.append(line)
     return passes
 
 
@@ -193,11 +244,9 @@ def _launchd_history(payload: dict) -> list[PassResult]:
     # stdout/stderr may be the same file; never count a pass twice.
     passes = max((launchd_passes(value) for value in logs.values()), key=_latest_pass_at, default=[])
     if passes and stderr.strip() and not END.search(stderr):
-        best = passes[-1].error
-        for line in (candidate.strip() for candidate in stderr.strip().splitlines()):
-            if line and "Traceback" not in line and _rank(line) > _rank(best):
-                best = line
-        passes[-1] = replace(passes[-1], error=best)
+        # Separate stderr is later evidence than the pass log: rank it after the error already found.
+        prior = [passes[-1].error] if passes[-1].error else []
+        passes[-1] = replace(passes[-1], error=first_error([*prior, *stderr.splitlines()]))
     return passes
 
 

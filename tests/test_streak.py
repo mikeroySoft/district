@@ -305,3 +305,98 @@ class TestErrorHeuristic(unittest.TestCase):
                    "stderr": "0 failed checks\nAttributeError: dispatch crashed\n"}
         passes = streak._launchd_history(payload)
         self.assertEqual(passes[-1].error, "AttributeError: dispatch crashed")
+
+
+FIXTURES = Path(__file__).parent / "fixtures" / "first_error"
+NO_PR_PAIR = ['[dispatch] #801 command failed (exit 1); stderr tail:', 'no pull requests found for branch "agent/801"']
+
+
+def journal_pass(lines, *, boundary="factory-widgets.service: Main process exited, code=exited, status=1/FAILURE"):
+    """One failed systemd pass: a journal record per line, then the unit failure record."""
+    records = [{"__REALTIME_TIMESTAMP": str(1793620700000000 + i), "_SYSTEMD_UNIT": "factory-widgets.service",
+                "MESSAGE": line} for i, line in enumerate([*lines, boundary])]
+    records.append({"__REALTIME_TIMESTAMP": "1793620800000000", "USER_UNIT": "factory-widgets.service",
+                    "MESSAGE_ID": streak.UNIT_FAILED, "ExecMainStatus": "1", "RESULT": "exit-code",
+                    "MESSAGE": "factory-widgets.service: Failed with result 'exit-code'."})
+    return streak.journal_passes("\n".join(map(json.dumps, records)), "factory-widgets.service")[0].error
+
+
+def launchd_pass(lines):
+    log = "\n".join(["=== 2026-12-01T04:09:22-08:00 start", *lines, "pass-rc=1",
+                     "=== end rc=1 2026-12-01T07:28:28-08:00"]) + "\n"
+    return streak.launchd_passes(log)[0].error
+
+
+class TestFirstErrorRule(unittest.TestCase):
+    """district#200: a failed pass is explained by its last exception, never by a standing no-PR lookup."""
+
+    def test_tank_pass_1568031_reports_976_graphql_not_801_no_pr(self):
+        # Excerpt of the factory-factory.service pass that ran 04:59 to 10:29 AM PT on Dec 1 (pid 1568031),
+        # sanitized and non-contiguous: the #801 no-PR lookup, then #976's GraphQL failure inside escalate's unclaim.
+        lines = (FIXTURES / "tank-factory-pass-1568031.txt").read_text().splitlines()
+        error = journal_pass(lines[:-1], boundary=lines[-1])
+        self.assertIn("CalledProcessError", error)
+        self.assertIn("'976'", error)
+        self.assertIn("already exceeded", error)
+        self.assertNotIn("801", error)
+        self.assertNotIn("no pull requests", error)
+        self.assertNotIn("Main process exited", error)
+
+    def test_ultron_pass_0409_reports_graphql_not_988_no_pr(self):
+        # Excerpt of Ultron's 04:09 to 07:28 AM PT pass (rc=1): the #988 no-PR lookup, then the #797/#1030
+        # GraphQL errors.
+        log = (FIXTURES / "ultron-factory-pass-0409.log").read_text()
+        passes = streak.launchd_passes(log)
+        self.assertEqual(len(passes), 1)
+        self.assertTrue(passes[0].failed)
+        error = passes[0].error
+        self.assertIn("CalledProcessError", error)
+        self.assertIn("already exceeded", error)
+        self.assertNotIn("988", error)
+        self.assertNotIn("no pull requests", error)
+        self.assertNotIn("pass-rc", error)
+
+    def test_no_pr_lookup_alone_is_never_the_error(self):
+        self.assertIsNone(journal_pass([*NO_PR_PAIR]))
+        self.assertIsNone(launchd_pass([*NO_PR_PAIR]))
+        self.assertIsNone(launchd_pass(['no pull requests found for branch "agent/5"']))
+
+    def test_no_pr_pair_is_skipped_only_when_the_next_line_is_the_no_pr_tail(self):
+        real = ["[dispatch] #801 command failed (exit 1); stderr tail:", "GraphQL: API rate limit already exceeded"]
+        self.assertEqual(launchd_pass(real), "[dispatch] #801 command failed (exit 1); stderr tail: "
+                                             "GraphQL: API rate limit already exceeded")
+
+    def test_last_exception_wins_over_an_earlier_one_and_later_neutral_lines(self):
+        lines = ["TypeError: first", "Traceback (most recent call last):", '  File "x.py", line 1, in f',
+                 "    raise ValueError(1)", "ValueError: last", "[dispatch] cleanup done"]
+        for error in (journal_pass(lines), launchd_pass(lines)):
+            self.assertEqual(error, "ValueError: last")
+
+    def test_called_process_error_carries_the_inner_stderr(self):
+        exception = ("subprocess.CalledProcessError: Command '['gh', 'issue', 'view', '7']' "
+                     "returned non-zero exit status 1.")
+        lines = ["[dispatch] #7 command failed (exit 1); stderr tail:", "GraphQL: API rate limit already exceeded",
+                 "Traceback (most recent call last):", '  File "x.py", line 1, in f',
+                 f"{exception}"]
+        for error in (journal_pass(lines), launchd_pass(lines)):
+            self.assertEqual(error, f"{exception} (stderr: GraphQL: API rate limit already exceeded)")
+
+    def test_without_a_traceback_the_last_error_line_before_the_boundary_wins(self):
+        lines = ["[dispatch] #1 dispatch failed: first problem", "[dispatch] #2 dispatch failed: second problem",
+                 "[dispatch] watch: done"]
+        self.assertEqual(journal_pass(lines), "[dispatch] #2 dispatch failed: second problem")
+        self.assertEqual(launchd_pass(lines), "[dispatch] #2 dispatch failed: second problem")
+
+    def test_systemd_and_launchd_boundary_lines_are_never_the_error(self):
+        self.assertIsNone(journal_pass([]))
+        self.assertIsNone(launchd_pass([]))
+        self.assertEqual(journal_pass(["[dispatch] #1 dispatch failed: boom"]), "[dispatch] #1 dispatch failed: boom")
+        self.assertEqual(launchd_pass(["[dispatch] #1 dispatch failed: boom"]), "[dispatch] #1 dispatch failed: boom")
+
+    def test_failure_verbs_outrank_neutral_lines_and_benign_lines_never_hide_a_crash(self):
+        # district#200 cases from the third-cycle review of PR #179.
+        for runner in (journal_pass, launchd_pass):
+            with self.subTest(runner=runner.__name__):
+                self.assertEqual(runner(["Starting factory", "dispatch failed: permission denied"]),
+                                 "dispatch failed: permission denied")
+                self.assertEqual(runner(["No error detected", "AttributeError: boom"]), "AttributeError: boom")

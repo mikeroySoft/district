@@ -120,7 +120,11 @@ includes `host`, `repo` (null for an unregistered job), `label`, `rule`
 (`failure_streak`), `count`, `first_failed_at`, `last_failed_at`, and nullable
 `first_error`/`last_error`. The table names the host, label, failure count, and
 first real error line; benign `0 failed`/`triage OK` summaries never displace an
-actual error. `pass_history_errors` includes host, repo, label, code, error, and
+actual error. Each pass's error is its last exception (a `CalledProcessError` also
+carries the inner stderr, for example GraphQL `already exceeded`); otherwise its last
+error-looking line before systemd's `Main process exited` or launchd's `=== end rc=`.
+A `command failed ... stderr tail:` whose next line is `no pull requests found for
+branch` is a standing lookup and is skipped. `pass_history_errors` includes host, repo, label, code, error, and
 unreachable state; read errors are not failed job runs.
 
 ## Ownership
