@@ -1,0 +1,76 @@
+=== pass Tue Dec  1 04:09:22 PST 2026
+[dispatch] #988 command failed (exit 1); stderr tail:
+no pull requests found for branch "agent/988"
+[dispatch] #797 worker exited 0 after 50s
+[dispatch] #797 command failed (exit 1); stderr tail:
+GraphQL: API rate limit already exceeded for user ID 1234567.
+
+[dispatch] #797: escalating to human (dispatcher_error: dispatcher error: CalledProcessError(1, ['gh', 'issue', 'view', '797', '--repo', 'mikeroySoft/factory', '--json', 'title,body,comments'], '', 'GraphQL: API rate limit already exceeded for user ID 1234567.\n'); worktree kept at /Users/factory/factories/factory/.factory/wt-797)
+[dispatch] #797: pipeline raised CalledProcessError(1, ['gh', 'issue', 'view', '797', '--repo', 'mikeroySoft/factory', '--json', 'title,body,comments'], '', 'GraphQL: API rate limit already exceeded for user ID 1234567.\n')
+Traceback (most recent call last):
+  File "/Users/factory/.local/bin/factory", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/cli.py", line 57, in main
+    return import_module(f"factory.{module}").__dict__[func](argv[1:])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 6242, in main
+    ticket_pass(args.budget_min, args.dry_run)
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 6088, in ticket_pass
+    raise failed[0][1]
+  File "/Users/factory/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 6033, in work
+    return process_ticket(issue, budget_min, dry_run)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 5901, in process_ticket
+    verdict, findings, pr_failed = pr_gate_and_review(wt, n, report, gate_head, pr_runs)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 3413, in pr_gate_and_review
+    second, second_findings = review(
+                              ^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 3071, in review
+    issue = accepted["issue"] if accepted is not None else gh_json(
+                                                           ^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 294, in gh_json
+    out = run(["gh", *args], env=env).stdout
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 236, in run
+    return _run(cmd, cwd, check, stdout, stderr, env, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 289, in _run
+    result.check_returncode()
+  File "/Users/factory/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/subprocess.py", line 502, in check_returncode
+    raise CalledProcessError(self.returncode, self.args, self.stdout,
+subprocess.CalledProcessError: Command '['gh', 'issue', 'view', '797', '--repo', 'mikeroySoft/factory', '--json', 'title,body,comments']' returned non-zero exit status 1.
+GraphQL: API rate limit already exceeded for user ID 1234567.
+[dispatch] watch: escape attribution unavailable (SystemExit)
+[dispatch] command failed (exit 1); stderr tail:
+GraphQL: API rate limit already exceeded for user ID 1234567.
+
+Traceback (most recent call last):
+  File "/Users/factory/.local/bin/factory", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/cli.py", line 57, in main
+    return import_module(f"factory.{module}").__dict__[func](argv[1:])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/watch.py", line 918, in main
+    run_pass(dispatch.cfg, args.dry_run)
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/watch.py", line 820, in run_pass
+    state = dispatch.gh_json(["issue", "view", str(previous["issue"]), "--repo", repo,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 294, in gh_json
+    out = run(["gh", *args], env=env).stdout
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 236, in run
+    return _run(cmd, cwd, check, stdout, stderr, env, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/factory/.local/share/uv/tools/factory/lib/python3.12/site-packages/factory/dispatch.py", line 289, in _run
+    result.check_returncode()
+  File "/Users/factory/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/subprocess.py", line 502, in check_returncode
+    raise CalledProcessError(self.returncode, self.args, self.stdout,
+subprocess.CalledProcessError: Command '['gh', 'issue', 'view', '1030', '--repo', 'mikeroySoft/factory', '--json', 'state,closedAt,body']' returned non-zero exit status 1.
+pass-rc=1
+=== end rc=1 Tue Dec  1 07:28:28 PST 2026
