@@ -186,18 +186,46 @@ def _is_tool_install(entry: str, home: Path) -> bool:
     norm = entry.replace("\\", "/")
     return (
         "/.local/share/mise/installs/" in norm
-        or norm.rstrip("/").endswith("/.local/share/mise/shims")
-        or "/.local/share/mise/shims/" in norm
+        or norm.rstrip("/").endswith("/mise/shims")
+        or "/mise/shims/" in norm
         or norm.rstrip("/").endswith("/.cargo/bin")
         or "/.local/share/uv/tools/" in norm and norm.rstrip("/").endswith("/bin")
     )
 
 
+def pinned_gh_path(entry: str) -> bool:
+    """Whether a PATH entry pins a mise-managed gh install rather than its shims."""
+    return "/installs/gh/" in entry.replace("\\", "/") + "/"
+
+
 def service_path(raw: str | None = None, *, home: Path | None = None) -> str:
-    """Prefer real tool installs to wrappers in ~/.local/bin, preserving all entries."""
+    """Use stable mise gh shims and prefer tool installs to ~/.local/bin wrappers."""
     path = os.environ.get("PATH", "") if raw is None else raw
-    home = Path.home() if home is None else home
+    if home is None:
+        home = Path.home()
+        mise = Path(os.environ.get("MISE_DATA_DIR") or
+                    Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / "mise")
+    else:
+        mise = home / ".local/share/mise"
     parts = path.split(":")
+    shim_paths = {str(mise / "shims")}
+    shim_paths.update(entry.split("/installs/gh", 1)[0] + "/shims"
+                      for entry in parts if pinned_gh_path(entry))
+    normalized: list[str] = []
+    shims_seen: set[str] = set()
+    for entry in parts:
+        if pinned_gh_path(entry):
+            entry = entry.split("/installs/gh", 1)[0] + "/shims"
+        if entry.rstrip("/") in shim_paths or entry.rstrip("/").endswith("/mise/shims"):
+            if entry.rstrip("/") in shims_seen:
+                continue
+            shims_seen.add(entry.rstrip("/"))
+        normalized.append(entry)
+    if not shims_seen:
+        insert_at = next((index for index, entry in enumerate(normalized)
+                          if _is_user_local_bin(entry, home)), 0)
+        normalized.insert(insert_at, str(mise / "shims"))
+    parts = normalized
     deferred: list[str] = []
     seen_deferred: set[str] = set()
     remaining: list[str] = []
@@ -216,10 +244,10 @@ def service_path(raw: str | None = None, *, home: Path | None = None) -> str:
             continue
         remaining.append(entry)
     if not deferred:
-        return path
+        return ":".join(parts)
     insert_at = 0
     for index, entry in enumerate(remaining):
-        if entry and _is_tool_install(entry, home):
+        if entry and (entry.rstrip("/") in shim_paths or _is_tool_install(entry, home)):
             insert_at = index + 1
     if insert_at == 0:
         insert_at = 0 if first_deferred_at is None else first_deferred_at
@@ -268,7 +296,7 @@ class SystemdUserBackend(ServiceBackend):
     def definitions_changed(self, label: str, wanted: Mapping[str, str]) -> bool:
         optional = (
             "-dashboard.service", "-triage-probe.service", "-triage-probe.timer",
-            "-eval.service", "-eval.timer",
+            "-eval.service", "-eval.timer", "-land.service", "-land.timer",
         )
         known = {f"{label}.service", f"{label}.timer", *(f"{label}{suffix}" for suffix in optional)}
         existing = {name for name in known if (self.unit_dir / name).exists()}
@@ -473,7 +501,7 @@ class LaunchdBackend(ServiceBackend):
             "path": self.path,
         }
     def definitions_changed(self, label: str, wanted: Mapping[str, str]) -> bool:
-        optional = ("-dashboard", "-triage-probe", "-eval")
+        optional = ("-dashboard", "-triage-probe", "-eval", "-land")
         known = {f"{label}.plist", *(f"{label}{suffix}.plist" for suffix in optional)}
         existing = {name: body for name, body in
                     _definition_bytes(self.agent_dir, f"{label}*.plist").items() if name in known}

@@ -9,6 +9,7 @@ COMMANDS = {
     "add": ("add", "main", "onboard a repository (path or URL), or adopt one that has .factory.toml"),
     "apply": ("apply", "main", "reconcile the host to the registry; --upgrade reinstalls factory"),
     "drain": ("drain", "main", "clear a host drain request; --clear [--host NAME]"),
+    "engine": ("engine", "main", "record a receipt-verified installed Factory engine; record --host NAME --sha SHA"),
     "install-state": ("install_state", "main", "fast local install, engine, timer, and last-apply state"),
     "doctor": ("doctor", "main", "check District's host prerequisites"),
     "status": ("status", "main", "fleet operations: exit 1 attention, 2 unknown observation, 0 normal"),

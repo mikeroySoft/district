@@ -22,7 +22,7 @@
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/Users/mike/.local/share/mise/installs/gh/latest/bin:/Users/mike/.local/bin:/usr/bin:/opt/homebrew/bin</string>
+		<string>/Users/mike/.local/share/mise/shims:/Users/mike/.local/bin:/usr/bin:/opt/homebrew/bin</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>

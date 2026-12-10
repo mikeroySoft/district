@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,85 @@ class FailedSystemctlRun:
             raise subprocess.CalledProcessError(proc.returncode, argv, proc.stdout, proc.stderr)
         return proc
 
+
+
+class ServicePathRegressionTest(unittest.TestCase):
+    def test_installer_path_uses_owning_host_shims(self) -> None:
+        home = Path("/remote/home")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/controller/data"}):
+            self.assertEqual(
+                service.service_path(f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin", home=home),
+                f"{home}/.local/share/mise/shims:{home}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+            )
+
+    def test_pinned_paths_are_replaced_without_disturbing_other_tools(self) -> None:
+        home = Path("/remote/home")
+        root = f"{home}/.local/share/mise"
+        for suffix in ("2.88.0/bin", "latest/gh_2.88.0_linux_amd64/bin"):
+            with self.subTest(suffix=suffix):
+                raw = f"/opt/bin:{root}/installs/python/3.13/bin:{root}/installs/gh/{suffix}:/usr/bin"
+                expected = f"/opt/bin:{root}/installs/python/3.13/bin:{root}/shims:/usr/bin"
+                actual = service.service_path(raw, home=home)
+                self.assertEqual(actual, expected)
+                self.assertEqual(service.service_path(actual, home=home), expected)
+
+    def test_shims_are_not_duplicated(self) -> None:
+        home = Path("/remote/home")
+        root = f"{home}/.local/share/mise"
+        self.assertEqual(
+            service.service_path(f"{root}/installs/gh/2.88.0/bin:{root}/shims:/usr/bin", home=home),
+            f"{root}/shims:/usr/bin",
+        )
+
+    def test_local_xdg_mise_location(self) -> None:
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/custom/data", "MISE_DATA_DIR": ""}):
+            self.assertEqual(service.service_path("/usr/bin"), "/custom/data/mise/shims:/usr/bin")
+
+    def test_local_mise_data_override_is_idempotent(self) -> None:
+        with mock.patch.dict(os.environ, {"MISE_DATA_DIR": "/custom/tools"}):
+            raw = f"{Path.home()}/.local/bin:/custom/tools/installs/gh/2.88/bin:/usr/bin"
+            expected = f"/custom/tools/shims:{Path.home()}/.local/bin:/usr/bin"
+            actual = service.service_path(raw)
+            self.assertEqual(actual, expected)
+            self.assertEqual(service.service_path(actual), expected)
+
+    def test_remote_xdg_mise_root_comes_from_path(self) -> None:
+        home = Path("/remote/home")
+        with mock.patch.dict(os.environ, {"MISE_DATA_DIR": "/controller/tools"}):
+            raw = "/remote/data/mise/installs/gh/latest/gh_2/bin:/usr/bin"
+            expected = "/remote/data/mise/shims:/usr/bin"
+            actual = service.service_path(raw, home=home)
+            self.assertEqual(actual, expected)
+            self.assertEqual(service.service_path(actual, home=home), expected)
+
+    def test_launchd_installer_path_uses_stable_shims(self) -> None:
+        home = Path("/Users/remote")
+        backend = LaunchdBackend(
+            FakeRun(), home=home, uid=501, raw_path=f"{home}/.local/bin:/usr/bin",
+        )
+        definition = ServiceDefinition(
+            label="factory-widgets", description="widgets", argv=("/opt/factory", "dispatch"),
+            root=home,
+        )
+        self.assertIn(
+            f"<string>{home}/.local/share/mise/shims:{home}/.local/bin:/usr/bin:/opt/homebrew/bin</string>",
+            backend.render(definition).decode(),
+        )
+
+    def test_pinned_path_identification(self) -> None:
+        self.assertTrue(service.pinned_gh_path("/home/remote/.local/share/mise/installs/gh/latest/gh_2/bin"))
+        self.assertFalse(service.pinned_gh_path("/home/remote/.local/share/mise/installs/python/3/bin"))
+        self.assertFalse(service.pinned_gh_path("/home/remote/.local/share/mise/shims"))
+
+    def test_linux_render_uses_stable_path(self) -> None:
+        home = Path("/remote/home")
+        path = service.service_path(f"{home}/.local/bin:/usr/bin", home=home)
+        definition = ServiceDefinition(
+            label="factory-widgets", description="widgets", argv=("/opt/factory", "dispatch"),
+            root=home, environment={"PATH": path},
+        )
+        rendered = SystemdUserBackend._service(definition)
+        self.assertIn(f"Environment=PATH={home}/.local/share/mise/shims:{home}/.local/bin:/usr/bin", rendered)
 
 
 class LaunchdBackendTest(unittest.TestCase):
@@ -461,6 +541,38 @@ class LaunchdBackendTest(unittest.TestCase):
                 {"platform": "macos"}, run=run, home=Path(directory), uid=501, raw_path=RAW_PATH,
             )
         self.assertIsInstance(backend, LaunchdBackend)
+
+
+class LandingUnitDriftTest(unittest.TestCase):
+    def test_identical_landing_units_converge_but_missing_changed_and_obsolete_units_drift(self) -> None:
+        for platform in ("linux", "macos"):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                if platform == "linux":
+                    backend = SystemdUserBackend(FakeRun(), unit_dir=root)
+                    units = {f"factory-widgets{suffix}": "[Service]\n"
+                             for suffix in (".service", ".timer", "-land.service", "-land.timer")}
+                    unit_dir = root
+                else:
+                    backend = LaunchdBackend(FakeRun(), home=root, uid=501, raw_path="/usr/bin")
+                    units = {f"factory-widgets{suffix}.plist": plistlib.dumps(
+                        {"Label": f"factory-widgets{suffix}", "ProgramArguments": ["/opt/factory", "dispatch"]}
+                    ).decode() for suffix in ("", "-land")}
+                    unit_dir = backend.agent_dir
+                    unit_dir.mkdir(parents=True)
+                for name, body in units.items():
+                    (unit_dir / name).write_text(body)
+                output = "".join(f"# {name}\n{body}\n" for name, body in units.items())
+                self.assertFalse(apply._units_changed("acme/widgets", output, backend))
+                landing = next(name for name in units if "-land" in name)
+                (unit_dir / landing).unlink()
+                self.assertTrue(apply._units_changed("acme/widgets", output, backend))
+                (unit_dir / landing).write_text(units[landing].replace("factory", "other")
+                                               if platform == "macos" else "[Service]\nRemainAfterExit=yes\n")
+                self.assertTrue(apply._units_changed("acme/widgets", output, backend))
+                (unit_dir / landing).write_text(units[landing])
+                dispatch_only = "".join(f"# {name}\n{body}\n" for name, body in units.items() if "-land" not in name)
+                self.assertTrue(apply._units_changed("acme/widgets", dispatch_only, backend))
 
 
 if __name__ == "__main__":

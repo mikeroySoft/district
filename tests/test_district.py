@@ -252,12 +252,14 @@ class DistrictCase(unittest.TestCase):
             "XDG_STATE_HOME": str(self.tmp / "state"),
             "XDG_CACHE_HOME": str(self.tmp / "cache"),
             "XDG_DATA_HOME": str(self.tmp / "data"),
+            "MISE_DATA_DIR": "",
             "UV_TOOL_DIR": str(self.tmp / "tools"),
             "UV_TOOL_BIN_DIR": str(self.bin),
             "PATH": f"{self.bin}:{os.environ['PATH']}",
         })
         self.env.start()
         self.addCleanup(self.env.stop)
+        os.environ["PATH"] = host.service_path()
         self.assertTrue(host.path().is_relative_to(self.tmp), host.path())
         release_sha = "0" * 40
         release = [[{
@@ -3893,6 +3895,7 @@ class ServicePathTest(unittest.TestCase):
             "XDG_STATE_HOME": str(root / "state"),
             "XDG_CACHE_HOME": str(root / "cache"),
             "XDG_DATA_HOME": str(root / "data"),
+            "MISE_DATA_DIR": "",
             "UV_TOOL_DIR": str(root / "tools"),
             "UV_TOOL_BIN_DIR": str(root / "bin"),
         }))
@@ -3909,7 +3912,7 @@ class ServicePathTest(unittest.TestCase):
         raw = f"{cargo}:{local}:{mise_gh}:{shims}:/usr/bin:{alias}"
         parts = host.service_path(raw).split(":")
         self.assertEqual(parts[0], cargo)
-        self.assertLess(parts.index(mise_gh), parts.index(local))
+        self.assertNotIn(mise_gh, parts)
         self.assertLess(parts.index(shims), parts.index(local))
         self.assertEqual(parts.count(local) + parts.count(alias), 1)
         self.assertIn("/usr/bin", parts)
@@ -3919,7 +3922,7 @@ class ServicePathTest(unittest.TestCase):
         local = str(home / ".local" / "bin")
         raw = f"/opt/bin:{local}:/usr/bin:{local}"
         parts = host.service_path(raw).split(":")
-        self.assertEqual(parts, ["/opt/bin", local, "/usr/bin"])
+        self.assertEqual(parts, ["/opt/bin", str(Path(os.environ["XDG_DATA_HOME"]) / "mise/shims"), local, "/usr/bin"])
 
     def test_apply_exports_service_path_for_factory(self) -> None:
         self.assertTrue(Path.home().is_relative_to(Path(tempfile.gettempdir())))
@@ -3939,7 +3942,8 @@ class ServicePathTest(unittest.TestCase):
                     code = apply.main([])
                     self.assertEqual(code, 0)
                     self.assertEqual(os.environ["PATH"], host.service_path(bad))
-                    self.assertLess(os.environ["PATH"].split(":").index(mise_gh),
+                    self.assertNotIn(mise_gh, os.environ["PATH"].split(":"))
+                    self.assertLess(os.environ["PATH"].split(":").index(str(home / ".local/share/mise/shims")),
                                     os.environ["PATH"].split(":").index(local))
 
 

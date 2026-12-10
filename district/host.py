@@ -150,7 +150,7 @@ def _backup_name(name: str) -> str:
     return f"{name}.{timestamp}.bak"
 
 
-def save(data: dict) -> None:
+def save(data: dict, *, migrate: bool = True) -> None:
     p = path()
     original = None
     if p.exists():
@@ -159,9 +159,10 @@ def save(data: dict) -> None:
             stored = tomllib.loads(contents.decode())
         except tomllib.TOMLDecodeError:
             stored = {}
-        if _has_factory_source(stored):
+        if migrate and _has_factory_source(stored):
             original = contents
-    _migrate_factory_source(data)
+    if migrate:
+        _migrate_factory_source(data)
     p.parent.mkdir(parents=True, exist_ok=True)
     if original is not None:
         p.with_name(_backup_name(p.name)).write_bytes(original)
