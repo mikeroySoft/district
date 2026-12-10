@@ -95,6 +95,46 @@ class ServicePathRegressionTest(unittest.TestCase):
             f"{root}/shims:/usr/bin",
         )
 
+    def test_local_xdg_mise_location(self) -> None:
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/custom/data", "MISE_DATA_DIR": ""}):
+            self.assertEqual(service.service_path("/usr/bin"), "/custom/data/mise/shims:/usr/bin")
+
+    def test_local_mise_data_override_is_idempotent(self) -> None:
+        with mock.patch.dict(os.environ, {"MISE_DATA_DIR": "/custom/tools"}):
+            raw = f"{Path.home()}/.local/bin:/custom/tools/installs/gh/2.88/bin:/usr/bin"
+            expected = f"/custom/tools/shims:{Path.home()}/.local/bin:/usr/bin"
+            actual = service.service_path(raw)
+            self.assertEqual(actual, expected)
+            self.assertEqual(service.service_path(actual), expected)
+
+    def test_remote_xdg_mise_root_comes_from_path(self) -> None:
+        home = Path("/remote/home")
+        with mock.patch.dict(os.environ, {"MISE_DATA_DIR": "/controller/tools"}):
+            raw = "/remote/data/mise/installs/gh/latest/gh_2/bin:/usr/bin"
+            expected = "/remote/data/mise/shims:/usr/bin"
+            actual = service.service_path(raw, home=home)
+            self.assertEqual(actual, expected)
+            self.assertEqual(service.service_path(actual, home=home), expected)
+
+    def test_launchd_installer_path_uses_stable_shims(self) -> None:
+        home = Path("/Users/remote")
+        backend = LaunchdBackend(
+            FakeRun(), home=home, uid=501, raw_path=f"{home}/.local/bin:/usr/bin",
+        )
+        definition = ServiceDefinition(
+            label="factory-widgets", description="widgets", argv=("/opt/factory", "dispatch"),
+            root=home,
+        )
+        self.assertIn(
+            f"<string>{home}/.local/share/mise/shims:{home}/.local/bin:/usr/bin:/opt/homebrew/bin</string>",
+            backend.render(definition).decode(),
+        )
+
+    def test_pinned_path_identification(self) -> None:
+        self.assertTrue(service.pinned_gh_path("/home/remote/.local/share/mise/installs/gh/latest/gh_2/bin"))
+        self.assertFalse(service.pinned_gh_path("/home/remote/.local/share/mise/installs/python/3/bin"))
+        self.assertFalse(service.pinned_gh_path("/home/remote/.local/share/mise/shims"))
+
     def test_linux_render_uses_stable_path(self) -> None:
         home = Path("/remote/home")
         path = service.service_path(f"{home}/.local/bin:/usr/bin", home=home)
