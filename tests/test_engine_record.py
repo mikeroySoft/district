@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tomli_w
 from district import cli, host
 
 
@@ -57,6 +58,21 @@ class EngineRecordTest(unittest.TestCase):
     def test_local_records_only_identity_and_target_preserving_recovery(self):
         self.assertEqual(self.invoke("--host", "local", "--sha", SHA), 0)
         self.assert_recorded("local")
+
+    def test_record_preserves_unrelated_legacy_config_on_every_host(self):
+        self.data["defaults"]["factory_source"] = "/legacy/local"
+        self.data["hosts"]["remote"]["factory_source"] = "/legacy/remote"
+        self.data["hosts"]["remote"]["defaults"] = {"factory_source": "/legacy/override"}
+        for name in ("local", "remote"):
+            with self.subTest(host=name):
+                host.path().write_text(tomli_w.dumps(self.data))
+                with (
+                    mock.patch.object(host.RemoteRunner, "facts",
+                                      return_value={"tool_dir": "/remote/tools", "tool_bin": "/remote/bin"}),
+                    mock.patch.object(host.RemotePath, "read_text", return_value=self.body),
+                ):
+                    self.assertEqual(self.invoke("--host", name, "--sha", SHA), 0)
+                self.assert_recorded(name)
 
     def test_remote_reads_only_facts_and_canonical_receipt(self):
         with mock.patch.object(host.RemoteRunner, "facts", return_value={"tool_dir": "/remote/tools", "tool_bin": "/remote/bin"}) as facts, mock.patch.object(host.RemotePath, "read_text", autospec=True, return_value=self.body) as read:
