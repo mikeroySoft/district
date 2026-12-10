@@ -20,6 +20,13 @@ class EngineRecordTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(mock.patch.dict(os.environ, {
+            "HOME": str(self.root / "home"),
+            "XDG_DATA_HOME": str(self.root / "data"),
+            "XDG_STATE_HOME": str(self.root / "state"),
+            "XDG_BIN_HOME": str(self.root / "bin"),
+            "XDG_RUNTIME_DIR": str(self.root / "run"),
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + str(self.root / "bus"),
+            "UV_TOOL_BIN_DIR": str(self.root / "bin"),
             "XDG_CONFIG_HOME": str(self.root / "config"),
             "XDG_CACHE_HOME": str(self.root / "cache"),
             "UV_TOOL_DIR": str(self.root / "tools"),

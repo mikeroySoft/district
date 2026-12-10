@@ -24,6 +24,7 @@ class ApplyGhPreflightTest(unittest.TestCase):
             "XDG_STATE_HOME": str(root / "state"),
             "XDG_CACHE_HOME": str(root / "cache"),
             "XDG_DATA_HOME": str(root / "data"),
+            "MISE_DATA_DIR": str(root / "data/mise"),
             "UV_TOOL_DIR": str(root / "tools"),
             "UV_TOOL_BIN_DIR": str(self.bin),
             "XDG_RUNTIME_DIR": str(root / "run"),
@@ -61,7 +62,7 @@ class ApplyGhPreflightTest(unittest.TestCase):
                     untouched.assert_not_called()
 
     def test_apply_finds_gh_in_stable_shims_with_minimal_installer_path(self) -> None:
-        shims = self.home / ".local/share/mise/shims"
+        shims = Path(os.environ["MISE_DATA_DIR"]) / "shims"
         shims.mkdir(parents=True)
         gh = shims / "gh"
         gh.write_text("#!/bin/sh\nexit 0\n")

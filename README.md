@@ -205,6 +205,12 @@ environment (or the owning user's home when omitted). Resolution runs under
 the controller's shell environment. Remote `add --host` preflights registration;
 `district apply <slug>` installs its jobs.
 
+Apply first resolves `gh` on its own normalized PATH, before engine resolution
+or host changes. Generated PATHs use stable mise shims rather than version-pinned
+gh install directories; rendered dispatch PATHs containing those directories are
+rejected. Dispatcher selection ignores companion `-land` jobs. Stale installed
+PATHs heal through `district apply`'s paused re-render, never by hand-editing units.
+
 Required tools are `factory`, `gh`, `git`, `uv`, and `python3`, plus the effective
 review/manager command binaries and the first executable of every
 `[[gate.check]]` in the owning checkout's `.factory.toml`. Host defaults,

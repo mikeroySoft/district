@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import re
 import subprocess
 import sys
 
@@ -17,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     record.add_argument("--host", required=True)
     record.add_argument("--sha", required=True)
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"[0-9a-f]{40}", args.sha):
+    if not apply.SHA.fullmatch(args.sha):
         parser.error("--sha must be a full 40-character lowercase hexadecimal SHA")
 
     try:
@@ -42,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
             engine = dict(host.engine(data, args.host) or {})
             engine.update(sha=args.sha, ref=args.sha, target=args.sha, target_ref=args.sha)
             host.set_engine(data, args.host, engine)
-            host.save(data)
+            host.save(data, migrate=False)
     except (host.DistrictError, host.RemoteHostError, OSError, subprocess.TimeoutExpired) as exc:
         print(str(exc), file=sys.stderr)
         return 1

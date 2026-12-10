@@ -1440,6 +1440,11 @@ def _run(args: argparse.Namespace, record: install_state.ApplyRun) -> int:
             host.save(data)
             print("no repositories registered (district add)")
             return 0
+        if shutil.which("gh") is None:
+            raise DistrictError(
+                f"apply preflight: gh does not resolve on apply PATH={os.environ['PATH']}; "
+                "install gh or provide a stable mise shims directory"
+            )
         groups: dict[str, dict[str, dict]] = {}
         for slug, table in selected.items():
             for name in host.repo_hosts(table, slug):

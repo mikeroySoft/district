@@ -12,7 +12,7 @@ import tomllib
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
-from district import host, systemd
+from district import host, service, systemd
 
 UNIT_HEADER = re.compile(r"(?m)^# ([^\n]+)\n")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -83,7 +83,7 @@ def scheduler_environment(rendered: str, run_cmd=None) -> dict[str, str]:
             continue
         stem, _, extension = filename.rpartition(".")
         if any(stem.endswith(suffix) and f"{stem.removesuffix(suffix)}.{extension}" in units
-               for suffix in ("-dashboard", "-triage-probe", "-eval")):
+               for suffix in ("-dashboard", "-triage-probe", "-eval", "-land")):
             continue
         selected.append((filename, body))
     if len(selected) != 1:
@@ -118,6 +118,9 @@ def scheduler_environment(rendered: str, run_cmd=None) -> dict[str, str]:
     path = environment.get("PATH")
     if not isinstance(path, str) or not path:
         raise ValueError(f"{filename}: no Environment PATH")
+    for entry in path.split(":"):
+        if service.pinned_gh_path(entry):
+            raise ValueError(f"{filename}: pinned gh install directory in PATH: {entry}; use mise shims")
     home = environment.get("HOME")
     if home is None:
         home = _default_home(run_cmd)
