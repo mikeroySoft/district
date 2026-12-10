@@ -252,12 +252,14 @@ class DistrictCase(unittest.TestCase):
             "XDG_STATE_HOME": str(self.tmp / "state"),
             "XDG_CACHE_HOME": str(self.tmp / "cache"),
             "XDG_DATA_HOME": str(self.tmp / "data"),
+            "MISE_DATA_DIR": "",
             "UV_TOOL_DIR": str(self.tmp / "tools"),
             "UV_TOOL_BIN_DIR": str(self.bin),
             "PATH": f"{self.bin}:{os.environ['PATH']}",
         })
         self.env.start()
         self.addCleanup(self.env.stop)
+        os.environ["PATH"] = host.service_path()
         self.assertTrue(host.path().is_relative_to(self.tmp), host.path())
         release_sha = "0" * 40
         release = [[{
