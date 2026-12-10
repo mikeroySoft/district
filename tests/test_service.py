@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -540,6 +541,38 @@ class LaunchdBackendTest(unittest.TestCase):
                 {"platform": "macos"}, run=run, home=Path(directory), uid=501, raw_path=RAW_PATH,
             )
         self.assertIsInstance(backend, LaunchdBackend)
+
+
+class LandingUnitDriftTest(unittest.TestCase):
+    def test_identical_landing_units_converge_but_missing_changed_and_obsolete_units_drift(self) -> None:
+        for platform in ("linux", "macos"):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                if platform == "linux":
+                    backend = SystemdUserBackend(FakeRun(), unit_dir=root)
+                    units = {f"factory-widgets{suffix}": "[Service]\n"
+                             for suffix in (".service", ".timer", "-land.service", "-land.timer")}
+                    unit_dir = root
+                else:
+                    backend = LaunchdBackend(FakeRun(), home=root, uid=501, raw_path="/usr/bin")
+                    units = {f"factory-widgets{suffix}.plist": plistlib.dumps(
+                        {"Label": f"factory-widgets{suffix}", "ProgramArguments": ["/opt/factory", "dispatch"]}
+                    ).decode() for suffix in ("", "-land")}
+                    unit_dir = backend.agent_dir
+                    unit_dir.mkdir(parents=True)
+                for name, body in units.items():
+                    (unit_dir / name).write_text(body)
+                output = "".join(f"# {name}\n{body}\n" for name, body in units.items())
+                self.assertFalse(apply._units_changed("acme/widgets", output, backend))
+                landing = next(name for name in units if "-land" in name)
+                (unit_dir / landing).unlink()
+                self.assertTrue(apply._units_changed("acme/widgets", output, backend))
+                (unit_dir / landing).write_text(units[landing].replace("factory", "other")
+                                               if platform == "macos" else "[Service]\nRemainAfterExit=yes\n")
+                self.assertTrue(apply._units_changed("acme/widgets", output, backend))
+                (unit_dir / landing).write_text(units[landing])
+                dispatch_only = "".join(f"# {name}\n{body}\n" for name, body in units.items() if "-land" not in name)
+                self.assertTrue(apply._units_changed("acme/widgets", dispatch_only, backend))
 
 
 if __name__ == "__main__":
