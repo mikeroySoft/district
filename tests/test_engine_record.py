@@ -86,6 +86,23 @@ class EngineRecordTest(unittest.TestCase):
             self.assertNotEqual(self.invoke("--host", "remote", "--sha", SHA), 0)
         self.assertEqual(host.path().read_bytes(), self.before)
 
+    def test_remote_bad_receipts_never_save(self):
+        for body in ("not toml!", self.body.replace(SHA, "b" * 40), "[tool]\nrequirements=[]"):
+            with self.subTest(body=body), mock.patch.object(host.RemoteRunner, "facts", return_value={"tool_dir": "/remote/tools", "tool_bin": "/remote/bin"}), mock.patch.object(host.RemotePath, "read_text", return_value=body):
+                self.assertNotEqual(self.invoke("--host", "remote", "--sha", SHA), 0)
+                self.assertEqual(host.path().read_bytes(), self.before)
+        with mock.patch.object(host.RemoteRunner, "facts", return_value={"tool_dir": "/remote/tools", "tool_bin": "/remote/bin"}), mock.patch.object(host.RemotePath, "read_text", side_effect=FileNotFoundError):
+            self.assertNotEqual(self.invoke("--host", "remote", "--sha", SHA), 0)
+        self.assertEqual(host.path().read_bytes(), self.before)
+
+    def test_first_record_does_not_invent_installation_timestamp(self):
+        del self.data["defaults"]["engine"]
+        host.save(self.data)
+        self.assertEqual(self.invoke("--host", "local", "--sha", SHA), 0)
+        self.assertEqual(host.engine(host.load(), "local"), {
+            "sha": SHA, "ref": SHA, "target": SHA, "target_ref": SHA,
+        })
+
     def test_held_operation_lock_prevents_even_loading_registry(self):
         path = host.operation_lock_path()
         path.parent.mkdir(parents=True, exist_ok=True)
