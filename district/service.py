@@ -296,7 +296,7 @@ class SystemdUserBackend(ServiceBackend):
     def definitions_changed(self, label: str, wanted: Mapping[str, str]) -> bool:
         optional = (
             "-dashboard.service", "-triage-probe.service", "-triage-probe.timer",
-            "-eval.service", "-eval.timer",
+            "-eval.service", "-eval.timer", "-land.service", "-land.timer",
         )
         known = {f"{label}.service", f"{label}.timer", *(f"{label}{suffix}" for suffix in optional)}
         existing = {name for name in known if (self.unit_dir / name).exists()}
@@ -501,7 +501,7 @@ class LaunchdBackend(ServiceBackend):
             "path": self.path,
         }
     def definitions_changed(self, label: str, wanted: Mapping[str, str]) -> bool:
-        optional = ("-dashboard", "-triage-probe", "-eval")
+        optional = ("-dashboard", "-triage-probe", "-eval", "-land")
         known = {f"{label}.plist", *(f"{label}{suffix}.plist" for suffix in optional)}
         existing = {name: body for name, body in
                     _definition_bytes(self.agent_dir, f"{label}*.plist").items() if name in known}

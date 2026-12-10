@@ -3893,6 +3893,7 @@ class ServicePathTest(unittest.TestCase):
             "XDG_STATE_HOME": str(root / "state"),
             "XDG_CACHE_HOME": str(root / "cache"),
             "XDG_DATA_HOME": str(root / "data"),
+            "MISE_DATA_DIR": "",
             "UV_TOOL_DIR": str(root / "tools"),
             "UV_TOOL_BIN_DIR": str(root / "bin"),
         }))
