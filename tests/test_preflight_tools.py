@@ -50,6 +50,49 @@ class SchedulerToolPreflightTest(unittest.TestCase):
                     self.assertEqual(module().scheduler_environment("".join(sections)),
                                      {"PATH": "/dispatch", "HOME": "/owning/home"})
 
+    def test_land_companion_preflight_uses_only_dispatch_path(self) -> None:
+        for extension in ("service", "plist"):
+            for stem in ("factory-factory", "factory-widgets-land"):
+                with self.subTest(extension=extension, stem=stem):
+                    sections = []
+                    for suffix, path in (("", "/dispatch"), ("-land", "/landing")):
+                        body = (plistlib.dumps({"EnvironmentVariables": {"PATH": path}}).decode()
+                                if extension == "plist" else f"[Service]\nEnvironment=PATH={path}\n")
+                        sections.append(f"# {stem}{suffix}.{extension}\n{body}\n")
+                    output = "".join(sections)
+                    calls = []
+
+                    def runner(argv, **kwargs):
+                        calls.append(argv)
+                        if argv[-1] == ".factory.toml":
+                            return subprocess.CompletedProcess(argv, 44, "", "")
+                        if "command -v" in argv[-3]:
+                            return subprocess.CompletedProcess(argv, 0, f"/dispatch/{argv[-1]}\n", "")
+                        return subprocess.CompletedProcess(argv, 0, "version\n", "")
+
+                    rows = module().check({}, "local", "acme/widgets", {"path": "/repo"}, output,
+                                          run_cmd=runner)
+                    self.assertFalse([row for row in rows if row["status"] == "FAIL"], rows)
+                    self.assertEqual(module().scheduler_environment(output)["PATH"], "/dispatch")
+                    self.assertEqual(sum(row["label"].endswith(" gh") for row in rows), 1)
+                    self.assertTrue(all("PATH=/dispatch" in argv for argv in calls))
+
+    def test_rendered_pinned_gh_path_is_rejected_before_probes(self) -> None:
+        for extension in ("service", "plist"):
+            for install in ("2.103.0/bin", "latest/bin", "latest/gh_2.103.3_linux_amd64/bin"):
+                with self.subTest(extension=extension, install=install):
+                    pinned = f"/owning/home/.local/share/mise/installs/gh/{install}"
+                    path = f"{pinned}:/owning/home/.local/share/mise/shims:/usr/bin"
+                    body = (plistlib.dumps({"EnvironmentVariables": {"PATH": path}}).decode()
+                            if extension == "plist" else f"[Service]\nEnvironment=PATH={path}\n")
+                    runner = mock.Mock(side_effect=AssertionError("pinned PATH must not probe"))
+                    rows = module().check({}, "local", "acme/widgets", {"path": "/repo"},
+                                          f"# factory-widgets.{extension}\n{body}\n", run_cmd=runner)
+                    self.assertEqual([row["status"] for row in rows], ["FAIL"])
+                    self.assertIn("pinned gh", rows[0]["detail"])
+                    self.assertIn(pinned, rows[0]["detail"])
+                    runner.assert_not_called()
+
     def test_check_uses_only_dispatch_environment_and_derives_all_sources(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
