@@ -67,6 +67,45 @@ class FailedSystemctlRun:
 
 
 
+class ServicePathRegressionTest(unittest.TestCase):
+    def test_installer_path_uses_owning_host_shims(self) -> None:
+        home = Path("/remote/home")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": "/controller/data"}):
+            self.assertEqual(
+                service.service_path(f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin", home=home),
+                f"{home}/.local/share/mise/shims:{home}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+            )
+
+    def test_pinned_paths_are_replaced_without_disturbing_other_tools(self) -> None:
+        home = Path("/remote/home")
+        root = f"{home}/.local/share/mise"
+        for suffix in ("2.88.0/bin", "latest/gh_2.88.0_linux_amd64/bin"):
+            with self.subTest(suffix=suffix):
+                raw = f"/opt/bin:{root}/installs/python/3.13/bin:{root}/installs/gh/{suffix}:/usr/bin"
+                expected = f"/opt/bin:{root}/installs/python/3.13/bin:{root}/shims:/usr/bin"
+                actual = service.service_path(raw, home=home)
+                self.assertEqual(actual, expected)
+                self.assertEqual(service.service_path(actual, home=home), expected)
+
+    def test_shims_are_not_duplicated(self) -> None:
+        home = Path("/remote/home")
+        root = f"{home}/.local/share/mise"
+        self.assertEqual(
+            service.service_path(f"{root}/installs/gh/2.88.0/bin:{root}/shims:/usr/bin", home=home),
+            f"{root}/shims:/usr/bin",
+        )
+
+    def test_linux_render_uses_stable_path(self) -> None:
+        home = Path("/remote/home")
+        path = service.service_path(f"{home}/.local/bin:/usr/bin", home=home)
+        definition = ServiceDefinition(
+            label="factory-widgets", description="widgets", argv=("/opt/factory", "dispatch"),
+            root=home, environment={"PATH": path},
+        )
+        rendered = SystemdUserBackend._service(definition)
+        self.assertIn(f"Environment=PATH={home}/.local/share/mise/shims:{home}/.local/bin:/usr/bin", rendered)
+
+
 class LaunchdBackendTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
