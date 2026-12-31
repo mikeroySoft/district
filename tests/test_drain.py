@@ -8,14 +8,27 @@ import signal
 import shlex
 import subprocess
 import sys
+import threading
 import unittest
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
 from tests import test_one_install as fixtures
 from tests.remote_transport import remote_command
-from district import apply, drain, host, install_state
+from district import apply, drain, host, install_state, postcheck, service
+
+POSTCHECK = postcheck.check
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
 
 
 class DrainTest(unittest.TestCase):
@@ -288,6 +301,56 @@ class DrainTest(unittest.TestCase):
             self.assertFalse(drain.path().exists())
             self.assertIsNone(self.record()["drain"]["applied_at"])
             self.assertIn("no factory repo checkout", case.output.getvalue())
+
+    def test_drain_apply_waits_for_restarting_dashboard(self):
+        name = "district-dashboard.service"
+
+        def server():
+            # Bound but not listening: the port is reserved and connections are refused.
+            instance = HTTPServer(("127.0.0.1", 0), DashboardHandler, bind_and_activate=False)
+            self.addCleanup(instance.server_close)
+            instance.server_bind()
+            return instance
+
+        def listen(instance):
+            instance.server_activate()
+            threading.Thread(target=instance.serve_forever, daemon=True).start()
+            self.addCleanup(instance.shutdown)
+
+        with self.case() as case:
+            repo, district = server(), server()
+            listen(repo)
+            case.data["repo"]["acme/widgets"]["dashboard"] = {"port": repo.server_port}
+            probes = []
+
+            def status(unit, **kwargs):
+                if unit != name:
+                    return service.ServiceStatus("not-found", "inactive", "disabled", 0)
+                return service.ServiceStatus("loaded", "active", "enabled", 42, (
+                    "python", "-m", "district", "dashboard", "--port", str(district.server_port)))
+
+            def run(argv, **kwargs):
+                if argv[:3] == ["python3", "-c", postcheck._HTTP]:
+                    if argv[3] == f"http://127.0.0.1:{district.server_port}/":
+                        case.backend.start.assert_called_once_with(name, restart=True, timeout=mock.ANY)
+                        probes.append(argv)
+                        if len(probes) == 3:
+                            listen(district)
+                    return subprocess.run([sys.executable, *argv[1:]], capture_output=True, text=True, **kwargs)
+                if argv[1:] in (["--help"], ["watch", "--dry-run"]) or argv[1:3] == ["-I", "-c"]:
+                    return subprocess.CompletedProcess(argv, 0, "", "")
+                return case.run_cmd(argv, **kwargs)
+
+            case.backend.status.side_effect = status
+            apply.run.side_effect = run
+            with mock.patch.object(postcheck, "check", POSTCHECK), mock.patch.object(postcheck, "_previous"):
+                code = self.run_apply(case)
+
+            self.assertEqual(code, 0, case.output.getvalue())
+            self.assertEqual(len(probes), 3)
+            self.assertNotIn("postcheck FAIL", case.output.getvalue())
+            self.assertEqual(host.engine(host.load(), "local")["sha"], fixtures.TARGET)
+            self.assertIsNotNone(self.record()["drain"]["applied_at"])
 
     def test_remote_drain_writes_and_removes_flag_over_ssh(self):
         with self.case() as case:
