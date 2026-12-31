@@ -7,11 +7,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from district import host, service
 
 PROBE_TIMEOUT = 30
+RETRY_DELAY = 0.5
 INSTALL_TIMEOUT = 600
 SHA = re.compile(r"^[0-9a-f]{40}$")
 _HTTP = (
@@ -96,10 +98,16 @@ def _engine(failures: list[str], data: dict, name: str, runner, tool: Path, *,
 
 def _http(failures: list[str], label: str, runner, url: str, *,
           deadline: float | None) -> None:
+    """Probe once, or until a restarting server that still refuses connections is listening."""
     try:
         timeout = _timeout(deadline)
-        argv = ["python3", "-c", _HTTP, url, str(timeout)]
-        proc = runner(argv, timeout=timeout)
+        ready_by = time.monotonic() + timeout
+        while True:
+            proc = runner(["python3", "-c", _HTTP, url, str(timeout)], timeout=timeout)
+            if "Connection refused" not in proc.stderr or time.monotonic() + RETRY_DELAY >= ready_by:
+                break
+            time.sleep(RETRY_DELAY)
+            timeout = _timeout(deadline)
     except PROBE_ERRORS as exc:
         failures.append(f"{label}: {_exception(exc)}")
         return

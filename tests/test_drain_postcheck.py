@@ -237,6 +237,43 @@ class DrainPostcheckTest(unittest.TestCase):
         self.assertIn("district-dashboard.service", [name for name, _ in self.backend.starts])
         self.assertTrue(any(argv[1:] == ["watch", "--dry-run"] for argv, _ in self.runner.calls))
 
+    def test_refused_dashboard_fails_after_a_bounded_wait(self):
+        url = "http://127.0.0.1:9001/"
+        for deadline, bound in ((None, postcheck.PROBE_TIMEOUT), (5, 5)):
+            with self.subTest(deadline=deadline):
+                clock = [0.0]
+                probes = []
+
+                def refused(argv, **kwargs):
+                    if url in argv:
+                        probes.append(clock[0])
+                        return completed(argv, returncode=1, stderr="<urlopen error [Errno 111] Connection refused>")
+                    return self.runner(argv, **kwargs)
+
+                with mock.patch.object(postcheck.time, "monotonic", side_effect=lambda: clock[0]), \
+                        mock.patch.object(postcheck.time, "sleep",
+                                          side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+                    failures = postcheck.check(
+                        self.data, "local", refused, Backend(loaded=False), self.repos, deadline=deadline,
+                    )
+
+                self.assertEqual(failures, [
+                    "acme/widgets dashboard: <urlopen error [Errno 111] Connection refused>"])
+                self.assertGreater(len(probes), 1)
+                self.assertGreater(probes[-1], bound - 2)
+                self.assertLess(clock[0], bound)
+
+    def test_http_error_from_a_listening_dashboard_is_not_retried(self):
+        url = "http://127.0.0.1:9001/"
+        self.runner.http_status[url] = 503
+
+        failures = postcheck.check(
+            self.data, "local", self.runner, Backend(loaded=False), self.repos,
+        )
+
+        self.assertEqual(failures, ["acme/widgets dashboard: HTTP 503"])
+        self.assertEqual(sum(url in argv for argv, _ in self.runner.calls), 1)
+
     def test_watch_uses_remote_registered_checkout(self):
         runner = FakeRemote()
         backend = Backend(loaded=False)
